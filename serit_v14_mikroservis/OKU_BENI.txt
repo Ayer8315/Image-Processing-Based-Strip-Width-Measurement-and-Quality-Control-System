@@ -1,0 +1,135 @@
+ŞERİT KONTROL SİSTEMİ - SÜRÜM 14 MİKROSERVİS - Raspberry Pi 4 + Logitech C920
+=============================================================================
+Ölçüm, sayım ve GOOD/NOT GOOD mantığı SÜRÜM 14 ile BİREBİR aynıdır (aynı cekirdek.py / serit_lib.py).
+Fark mimaridedir: sistem 4 bağımsız servis + 1 mesaj yolundan oluşur.
+
+GÜNCELLEME (24 Kasım, ilk Pi denemesinden sonra)
+  İlk Pi denemesinde 6 hata doğru sayıldı ama Pi yetişemedi (karelerin %40-64'ü atlandı) ve
+  pozlama 100 bu düzenek için çok yüksekti. Bu güncellemede:
+  - Görüntü işleme ~%30 hızlandı (düzleştirme haritası hızlı biçimde, kayan medyan hızlı yol).
+    Hesap sonucu aynı: 4 video + 4 simülasyon testi önceki sürümle birebir aynı sayıyı veriyor.
+  - Servisler OpenCV/numpy iş parçacıklarını sınırlı kullanıyor (5 servis 4 çekirdeği boğmasın).
+  - Tur süresi doğrulaması kare sayısına göre değil süreye göre yapılıyor ve en fazla son 10 s'ye
+    bakıyor (kare atlanınca hesap büyüyüp takip servisini yoruyordu); kesinleşince 2 s'de bir
+    (ayarlar.py: TUR_INCELTME_SN).
+  - Arayüz 12 Hz (ARAYUZ_FPS); yeterince akıcı, Pi'de belirgin CPU kazancı.
+  - o/l/i/k ile yaptığın odak / pozlama artık kamera_ayar.json'a kaydediliyor; sonraki açılışta
+    aynı ayarla başlar (kalibrasyon da bu ayarla yapıldığı için uyuşmazlık çıkmaz).
+  - metrik.csv'ye takip_ms (takip servisinin mesaj başına süresi) eklendi.
+  - %50 kare atlanırken de 4 videoda sonuç değişmedi (önceki sürüm %55'te bazen 7 sayıyordu).
+  Pozlamayı değiştirdikten sonra mutlaka 'c' ile yeniden kalibre et.
+  Arka ışık doğru görüntüde yine "ÖNDEN ışık" algılanırsa ayarlar.py: ISIK_DUZENI = "arka"
+
+KURULUM (Windows PowerShell)
+  cd C:\Users\PINAR\Downloads
+  scp serit_v14_mikroservis_guncel.zip pinar@172.20.10.2:~/
+Pi terminali:
+  unzip -o serit_v14_mikroservis_guncel.zip
+
+ÇALIŞTIRMA
+  bash ~/serit_v14_mikroservis/calistir.sh          (hepsini birlikte başlatır, bekçilik yapar)
+  İstersen her servis ayrı terminalde de çalışır (hocaya göstermek için):
+    python3 mesaj_yolu.py      python3 kamera_servisi.py     python3 isleme_servisi.py
+    python3 takip_servisi.py   python3 arayuz_servisi.py
+
+MİMARİ
+  kamera_servisi --kare--> isleme_servisi --olcum--> takip_servisi --ekran--> arayuz_servisi
+                                  ^   |                    |                       ^
+                                  |   +----goruntu---------|-----------------------+
+                                  +--takip_durum, foto_iste+
+            arayuz_servisi --komut (tuşlar)--> kamera / isleme / takip
+
+  mesaj_yolu.py      Aracı (broker). Servisler birbirini doğrudan çağırmaz, konulu mesaj yayınlar /
+                     dinler (publish / subscribe). Yavaş kalan servisin eski mesajı atılır, kimse beklemez.
+  kamera_servisi     Kameradan kare alır. Kare MESAJLA TAŞINMAZ: paylaşılan bellekteki 8 yuvalı halka
+                     tampona yazılır, mesajda sadece "şu yuvada şu numaralı kare var" denir. Kamera
+                     koparsa kendini yeniden açar. Kameranın kendi zaman damgasını kullanır.
+  isleme_servisi     Kareyi ölçer: düzleştirme, kenarlar, genişlik, kalibrasyon doğrulaması, hata
+                     adayları. Yetişemediği kareleri atlar (en yeni kare). Takip servisine sadece küçük
+                     bir ölçüm paketi gönderir; görüntüyü (saniyede en fazla 20) doğrudan arayüze yollar.
+                     Hata fotoğraflarını da o kaydeder (takip "bu hatanın fotoğrafını kaydet" der).
+  takip_servisi      Hız / tur süresi, hizalama, AYNI HATAYI BİR KEZ SAYMA, GOOD / NOT GOOD.
+                     Kapanışta özeti yazar.
+  arayuz_servisi     Sabit 20 Hz çizer, hiçbir servisi beklemez. Servislerin nabzını izler, susan
+                     servis için ekranda uyarı gösterir. metrik.csv yazar.
+  baslat.py          Aracıyı ve 4 servisi ayrı programlar olarak başlatır. Ölen servisi YENİDEN BAŞLATIR.
+
+NEDEN BÖYLE (Pi 4 performansı)
+  - Her servis ayrı süreç -> 4 çekirdeğe dağılır. Görüntü kopyası mesajla gitmez (paylaşılan bellek).
+  - Mesajlar küçük (ölçüm paketi birkaç KB). Ağ yok: hepsi aynı Pi'de, yerel bağlantı (127.0.0.1).
+  - Bu bilgisayardaki ölçüm (video gerçek hızında, 30 fps): uçtan uca gecikme ~45-55 ms, atlanan kare
+    %3, toplam CPU ~55 % (bir çekirdeğin yarısı), RAM ~450-560 MB (5 Python süreci). Pi'de CPU 3-5 kat
+    daha fazla olur; Pi'de ÖLÇÜLMEDİ -> metrik.csv'ye bak.
+
+DAYANIKLILIK (denendi)
+  - Görüntü işleme servisi zorla öldürüldü: yeniden başladı, sayım takip servisinde KORUNDU.
+  - Kamera servisi zorla öldürüldü: yeniden başladı, sayılmış hatalar yeni turla hizalandı, tekrar sayım yok.
+  - Bu denemede sonuç yine 6 hata (normal çalıştırmayla aynı).
+  - Takip servisi çökerse sayım baştan başlar (sayımın tutulduğu yer orası).
+
+İLK KEZ (ve kamera / ışık / kayış değişince): KALİBRASYON
+  Kayış ölçüm hızında dönerken, ışık ölçümdeki gibiyken arayüzde  c  tuşuna bas.
+  ~15 s sürer, bir kez yapılır, kalibrasyon.pkl dosyasına kaydedilir.
+  Sonraki her açılışta öğrenme YOK: kalibrasyon yüklenir, ölçüm ilk saniyede başlar.
+
+TUŞLAR (arayüz penceresi seçiliyken)
+  c  kalibrasyon        r  sayaçları sıfırla        q / ESC  çıkış
+  o / l  odak + / -     i / k  pozlama + / -
+
+IŞIK DÜZENİ (SÜRÜM 14)
+  - Kalibrasyonda kayışın içine bakılır: düz siyah silüetse ARKA ışık, yazı/doku görünüyorsa ÖNDEN ışık.
+  - ARKA ışıkta hata eşiği 0.40 mm (yazı görünmediği için güvenle hassas), ÖNDEN ışıkta 0.60 mm
+    (yazı sahte çentik yapmasın). Konsolda "Işık: ARKA ışık ... hata eşiği 0.40 mm" yazar.
+  - En iyi sonuç: güçlü arka ışık + uzak, sabit kamera. Elle seçmek için ayarlar.py: ISIK_DUZENI.
+
+AÇILIŞTA ÖĞRENME YOK
+  - Şeridin yeri, normal genişliği, kontrastı ve kayış boyu (piksel) kalibrasyondan gelir.
+  - Her karede görüntü kalibrasyonla karşılaştırılır. Işık / kamera değiştiyse sayım YAPILMAZ,
+    ekranda "GÖRÜNTÜ KALİBRASYONLA UYUŞMUYOR" yazar (yanlış saymak yerine uyarı). -> c ile kalibre et.
+  - Hız ~1 s'de ölçülür. Kalibrasyondaki hızla aynıysa sayım hemen başlar. Farklıysa tur süresi
+    görüntüden doğrulanana kadar (~2-3 tur) görülen hatalar bekletilir, sonra sayılır.
+
+AYNI HATA BİR KEZ
+  - Bir hata iki ayrı turda görülünce sayılır (ONAY_TUR=2), sonraki turlarda tekrar sayılmaz.
+  - Hız değişirse ya da kayış durup yeniden dönerse sayım SIFIRLANMAZ: sayılmış hataların kayış
+    üzerindeki dizilimi yeni turdaki hatalarla eşleştirilir (hizalama), kaldığı yerden devam eder.
+
+GOOD / NOT GOOD
+  - Karar ekrandaki sarı ölçüm çizgisinin altından geçen kayış parçasına göredir.
+  - Hata çizgiden geçerken ya da genişlik (son ~1 s ortancası) 6.40-6.60 dışındayken: NOT GOOD.
+  - NOT GOOD en az 0.2 s yanık kalır (göz görsün); GOOD için çizgide kusur görülmemeli.
+  - Ölçüm geçerli değilken (kalibrasyon yok/uyuşmuyor, kamera yok, hız değişiyor) kutu BOŞ kalır,
+    sayaçlar artmaz. GOOD ve NOT GOOD hiçbir zaman aynı anda yanmaz.
+
+ÖLÇÜLEBİLİRLİK
+  - metrik.csv (2 s'de bir): kamera fps, işlem fps, işlem süresi (ort / %95), uçtan uca gecikme,
+    atlanan kare oranı, CPU % (kamera / işlem / arayüz), RAM, Pi sıcaklığı.
+  - hata_fotograflari/<tarih>/H1.jpg ...: her hatanın en net anı (doğru mu diye bakmak için).
+  - Konsol / ~/cikti_sistem.txt: her yeni hata, hız değişimi, uyarılar, kapanışta özet.
+
+CANLI DOĞRULAMA (6 hata doğru mu?)
+  1. Kayışı ölçüm hızında çalıştır, ışığı ayarla, programı aç.
+  2. Kalibrasyon yoksa ya da ışık/kamera değiştiyse: c, ~12 s bekle ("Kalibrasyon tamam").
+  3. 3-4 dakika çalıştır, q ile kapat. Bunu en az 3 kez yap (her seferinde programı yeniden aç).
+  4. Her çalıştırmada: konsoldaki DOĞRULANMIŞ HATA sayısı (hedef 6, her seferinde aynı),
+     hata_fotograflari/<tarih>/H1.jpg ... -> her fotoğrafta gerçekten bir hata var mı?
+     Fotoğrafı olmayan (kaçan) hata hangisi? Yanlış (yazı/gölge) olan var mı?
+  5. metrik.csv: kamera_fps ~30, islem_fps ~30, atlanan_oran < 0.1, gecikme_ms, CPU, RAM sabit mi?
+  6. Kayıt: bash kayit3v.sh ile 40 s video çek; python3 test_video.py ~/kayit3v.mp4 --beklenen 6 --tekrar 3
+
+TEST (kayıtlı videoyla)
+  python3 test_video.py ~/kayit3v.mp4 --beklenen 6 --tekrar 3
+    Görüntü işleme ve takip çekirdeklerini servislerdeki gibi ayrı çalıştırır; aradaki her mesaj
+    paketlenip açılır, takipten gelen "arama izni" 2 kare gecikmeli ulaşır. Tekrarlanabilir sonuç verir.
+  Uçtan uca (mesaj yolu + bütün servisler, video gerçek hızında):
+    ayarlar.py: KAYNAK = "kayit3v.mp4" (ve videonun kare hızı farklıysa VIDEO_FPS = 30.0), sonra baslat.py
+    Video bitince sistem kendisi kapanır, takip servisi özeti yazar.
+
+DOSYALAR
+  ayarlar.py         bütün ayarlar (sadece bunu düzenle; MİKROSERVİS bölümü: port, yuva sayısı)
+  mesaj_yolu.py      aracı + Baglanti (yayınla/dinle) + KareAlani (paylaşılan bellek)
+  kamera_servisi.py, isleme_servisi.py, takip_servisi.py, arayuz_servisi.py   servisler
+  cekirdek_ms.py     SÜRÜM 14 çekirdeğinin iki servise bölünmüş hali (GoruntuCekirdek / TakipCekirdek)
+  cekirdek.py, serit_lib.py   SÜRÜM 14 ile aynı (hesaplamalar)
+  ekran.py           arayüz çizimi
+  baslat.py          başlatıcı + bekçi      test_video.py   ölçülebilir test      calistir.sh
