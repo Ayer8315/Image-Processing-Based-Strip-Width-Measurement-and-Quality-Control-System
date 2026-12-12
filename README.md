@@ -384,7 +384,7 @@ for s, p in surecler.items():
 ## 📁 Project Structure
 
 ```
-serit-genislik-kontrol/
+Image-Processing-Based-Strip-Width-Measurement-and-Quality-Control-System/
 ├── src/
 │   ├── baslat.py            # launcher + watchdog (starts the bus and 4 services)
 │   ├── calistir.sh          # one command start, logs to ~/cikti_sistem.txt
@@ -403,6 +403,8 @@ serit-genislik-kontrol/
 ├── docs/
 │   └── Serit_Genislik_Kontrol_Ara_Rapor.docx
 ├── images/                  # rig photos, UI, results, charts
+├── requirements.txt
+├── .gitignore
 └── README.md
 ```
 
@@ -413,6 +415,7 @@ serit-genislik-kontrol/
 ### 1. Install on the Raspberry Pi
 ```bash
 sudo apt install python3-opencv python3-numpy v4l-utils
+# (on a PC instead: pip install -r requirements.txt)
 # copy the project from your PC
 scp -r src pinar@<PI_IP>:~/serit_v14_mikroservis
 ```
